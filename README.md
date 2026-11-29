@@ -96,12 +96,14 @@ Modules are designed to be independent and safe to use in isolation.
 
 ## Development 
 
-Clone and install in editable mode:
+Clone the repository alongside the local pfig and psym checkouts. Activate
+a project virtual environment named `npkglib`, then install the development
+dependencies using the local copies of pfig and psym:
 
 ```bash
 git clone https://github.com/tracecutter/npkglib.git
 cd npkglib
-make install
+python -m pip install -e '../pfig' -e '../psym' -e '.[dev]'
 ```
 
 To build docs locally:
@@ -116,27 +118,33 @@ Run checks:
 make check
 ```
 
-Run tests:
+Run tests, including the self-documentation comparison:
 
 ```bash
-pytest
+make test
 ```
 
-Update README usage:
+If the self-documentation test reports drift, review the side-by-side diff.
+Approve intentional changes and rerun the strict check:
 
 ```bash
-make readme
+make test-docs-ok
+make test-docs-strict
 ```
+
+Release preflight requires the generated README and Sphinx sources to match
+their approved versions.
 
 ---
 
 ## Changelog 
 
+### v1.2.1
+- Added an optional percentage split for side-by-side diffs. The default layout is unchanged.
+- Added a self-documentation check for the README and Sphinx sources.
+
 ### v1.0.0
 - Initial public release
-- Dependency inspection and mutation
-- README usage auto-generation
-- Designed as a reference implementation for `npkg`
 
 ---
 

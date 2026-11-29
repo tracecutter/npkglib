@@ -14,4 +14,12 @@ Typical usage:
    delta = diff.text(before, after)
    diff.render(delta)
 
+For equal-width columns, pass ``split=50``:
+
+::
+
+   diff.render(delta, split=50)
+
+The percentage applies to the left column after reserving space for the divider. Omit ``split`` to keep the default layout.
+
 This module is commonly used to support ``--dry-run`` style workflows where proposed changes are displayed before being applied.

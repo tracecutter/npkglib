@@ -316,11 +316,11 @@ clean-bak:
 #  🟩 Rules to check for lint, style, formatting
 # ------------------------------------------------------------
 
-check: check-sys check-readme check-lint check-style check-types check-version
+check: check-sys check-readme check-lint check-style check-types
 
 check-sys:
 	@if [ "$(IS_TOOL)" = "1" ]; then \
-		echo "🔍 Running system/environment validation via pfig lint…" \
+		echo "🔍 Running system/environment validation via pfig lint…"; \
 		pfig lint; \
 	else \
 		echo "ℹ️ Skipping system lint (package project)"; \
@@ -387,6 +387,13 @@ test-verbose:
 
 test-one:
 	pytest -q $(TEST)
+
+.PHONY: test-docs-ok test-docs-strict
+test-docs-ok:
+	NPKGLIB_APPROVE_SELF_DOCS=1 pytest -q -s tests/test_self_docs.py
+
+test-docs-strict:
+	NPKGLIB_STRICT_SELF_DOCS=1 pytest -q tests/test_self_docs.py
 
 # ------------------------------------------------------------
 #  🟩 Documentation rules
@@ -464,10 +471,14 @@ dist:
 #  🚀 RELEASE / PUBLISH PIPELINE
 # ------------------------------------------------------------
 
-preflight: validate-npkg clean refresh docs docs-sync test check dist
+preflight: check-version test-docs-strict
+	$(MAKE) preflight-build
 	@echo "🔍 Preflight: validating release readiness…"
 	@pfig lint release
 	@echo "✅ Takeoff clearance granted for $(PROJECT_NAME) $(VERSION)"
+
+.PHONY: preflight-build
+preflight-build: validate-npkg clean refresh docs docs-sync test check dist
 
 release-guard:
 	$(call ensure-venv-active)

@@ -41,6 +41,13 @@ Typical usage:
     delta = diff.text(before, after)
     diff.render(delta)
 
+For equal-width columns, pass `split=50`:
+
+    diff.render(delta, split=50)
+
+The percentage applies to the left column after reserving space for the
+divider. Omit `split` to keep the default layout.
+
 [[diff.notes]]
 This module is commonly used to support ``--dry-run`` style workflows
 where proposed changes are displayed before being applied.
@@ -54,6 +61,7 @@ INTERNAL
 from dataclasses import dataclass
 import difflib
 import re
+import shutil
 from collections.abc import Iterable
 
 import tomlkit
@@ -132,15 +140,21 @@ def _colorize(row: Row, *, color: bool) -> tuple[str, str]:
     return left, right  # equal
 
 
-def _compute_2up_widths() -> tuple[int, int]:
+def _compute_2up_widths(*, split: int | None = None) -> tuple[int, int]:
     """
     Compute left/right column widths for 2up diff.
     Defaults to 120 columns total, split 40/80.
     """
-    total = stdout_width(120)
-
-    MIN_TOTAL = 90
     SEAM = 3  # " │ "
+    if split is not None:
+        if not 0 < split < 100:
+            raise ValueError("2up split must be between 1 and 99")
+        available = max(2, shutil.get_terminal_size(fallback=(120, 24)).columns - SEAM)
+        left = max(1, min(available - 1, available * split // 100))
+        return left, available - left
+
+    total = stdout_width(120)
+    MIN_TOTAL = 90
 
     if total < MIN_TOTAL:
         return 32, max(32, total - 32 - SEAM)
@@ -267,27 +281,30 @@ def toml(before: TOMLDocument, after: TOMLDocument, *, strict: bool = False) -> 
 # -------------------------------------------------------------------
 
 
-def render(delta: Delta, *, mode: str = "2up", color: bool = True) -> None:
+def render(delta: Delta, *, mode: str = "2up", color: bool = True, split: int | None = None) -> None:
     """
     Render a Delta using the selected output mode.
+
+    In 2up mode, split sets the left column's percentage of the width
+    excluding the divider. None preserves the default layout.
     """
     if not delta.rows:
         return
 
     if mode == "2up":
-        render_2up(delta, color=color)
+        render_2up(delta, color=color, split=split)
     elif mode == "lines":
         render_lines(delta)
     else:
         raise ValueError(f"Unknown diff render mode: {mode}")
 
 
-def render_2up(delta: Delta, *, color: bool = True) -> None:
+def render_2up(delta: Delta, *, color: bool = True, split: int | None = None) -> None:
     rows = delta.rows
     if not rows:
         return
 
-    left_width, right_width = _compute_2up_widths()
+    left_width, right_width = _compute_2up_widths(split=split)
 
     for row in rows:
         left, right = _colorize(row, color=color)
