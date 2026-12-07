@@ -1,5 +1,5 @@
 ..
-   psym :: documentation rendered from source.
+   xsym :: documentation rendered from source.
    Do not edit this artifact directly.
 
 npkglib

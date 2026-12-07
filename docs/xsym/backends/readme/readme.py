@@ -1,5 +1,5 @@
 """
-docs.psym.backends.readme
+docs.xsym.backends.readme
 
 Render the README.md documentation artifact.
 
@@ -15,8 +15,8 @@ from pathlib import Path
 import importlib
 import pkgutil
 
-from psym import symbol_add
-from psym import Backend, BackendContext, RenderJob, Template
+from xsym import symbol_add
+from xsym import Backend, BackendContext, RenderJob, Template
 
 
 # ---------------------------------------------------------------------------
@@ -130,7 +130,7 @@ class ReadmeBackend(Backend):
 
 
 # Announcement
-PSYM_BACKEND = ReadmeBackend(
+XSYM_BACKEND = ReadmeBackend(
     requests=["project", "fs", "dynamic", "api"],
     code=[
         Path("__init__.py"),

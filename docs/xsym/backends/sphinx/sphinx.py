@@ -1,5 +1,5 @@
 """
-docs.psym.backends.sphinx
+docs.xsym.backends.sphinx
 
 Render the Sphinx documentation set.
 
@@ -15,9 +15,9 @@ from pathlib import Path
 import importlib
 import pkgutil
 
-from psym import Backend, BackendContext, RenderJob, Template
-from psym import symbol_add
-from psym import symbols_code_extract
+from xsym import Backend, BackendContext, RenderJob, Template
+from xsym import symbol_add
+from xsym import symbols_code_extract
 
 
 # ---------------------------------------------------------------------------
@@ -215,7 +215,7 @@ class SphinxBackend(Backend):
 # Announcement
 # ---------------------------------------------------------------------------
 
-PSYM_BACKEND = SphinxBackend(
+XSYM_BACKEND = SphinxBackend(
     requests=["project", "fs", "dynamic"],
     code=[
         Path("__init__.py"),

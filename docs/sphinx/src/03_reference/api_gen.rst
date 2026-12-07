@@ -36,4 +36,4 @@ Decorated objects are:
 - optionally exported onto the package namespace
 - included in the package ``__all__``
 
-Higher-level tooling (e.g. psym) may inspect the registry to derive structured documentation, semantic API references, or symbol tables.
+Higher-level tooling (e.g. xsym) may inspect the registry to derive structured documentation, semantic API references, or symbol tables.

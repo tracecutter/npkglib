@@ -33,9 +33,9 @@ def _files(directory: Path) -> dict[Path, bytes]:
 
 
 def test_self_docs(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    docs_root = tmp_path / "psym"
-    shutil.copytree(ROOT / "docs/psym", docs_root, ignore=shutil.ignore_patterns("_build", "__pycache__"))
-    command = ["psym", "docs", "--force", "--no-cache", "--docs-root", str(docs_root), *PROJECTIONS]
+    docs_root = tmp_path / "xsym"
+    shutil.copytree(ROOT / "docs/xsym", docs_root, ignore=shutil.ignore_patterns("_build", "__pycache__"))
+    command = ["xsym", "docs", "--force", "--no-cache", "--docs-root", str(docs_root), *PROJECTIONS]
     result = subprocess.run(
         command,
         cwd=ROOT,

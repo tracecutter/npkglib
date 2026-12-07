@@ -1,11 +1,11 @@
-Clone the repository alongside the local pfig and psym checkouts. Activate
+Clone the repository alongside the local pfig and xsym checkouts. Activate
 a project virtual environment named `npkglib`, then install the development
-dependencies using the local copies of pfig and psym:
+dependencies using the local copies of pfig and xsym:
 
 ```bash
 git clone https://github.com/tracecutter/npkglib.git
 cd npkglib
-python -m pip install -e '../pfig' -e '../psym' -e '.[dev]'
+python -m pip install -e '../pfig' -e '../xsym' -e '.[dev]'
 ```
 
 To build docs locally:

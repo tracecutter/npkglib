@@ -1,5 +1,5 @@
 <!--
-psym :: documentation rendered from source.
+xsym :: documentation rendered from source.
 Do not edit this artifact directly.
 -->
 # npkglib
@@ -7,7 +7,7 @@ Do not edit this artifact directly.
 **A small, composable Python utility library for reuse across npkg projects.**
 
 <p align="center">
-  <img src="docs/psym/assets/npkglib.png" width="180" alt="npkglib logo">
+  <img src="docs/xsym/assets/npkglib.png" width="180" alt="npkglib logo">
 </p>
 
 <p align="center">
@@ -96,14 +96,14 @@ Modules are designed to be independent and safe to use in isolation.
 
 ## Development 
 
-Clone the repository alongside the local pfig and psym checkouts. Activate
+Clone the repository alongside the local pfig and xsym checkouts. Activate
 a project virtual environment named `npkglib`, then install the development
-dependencies using the local copies of pfig and psym:
+dependencies using the local copies of pfig and xsym:
 
 ```bash
 git clone https://github.com/tracecutter/npkglib.git
 cd npkglib
-python -m pip install -e '../pfig' -e '../psym' -e '.[dev]'
+python -m pip install -e '../pfig' -e '../xsym' -e '.[dev]'
 ```
 
 To build docs locally:

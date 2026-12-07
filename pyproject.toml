@@ -29,7 +29,7 @@ dev = [
     # configuration
     "npkg-pfig>=2.0.0",
     # docs
-    "npkg-psym>=0.1.0",
+    "npkg-xsym>=1.0.0",
     "sphinx<9.0,>=8.2.3",
     "myst-parser<5.0.0",
     "furo>=2025.12.19",
@@ -81,7 +81,7 @@ build-backend = "setuptools.build_meta"
 role = "package"
 type = "in-situ"
 
-[tool.psym]
+[tool.xsym]
 docs-dir = "docs"
 
 sysdeps = [

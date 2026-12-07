@@ -52,7 +52,7 @@ Decorated objects are:
 - included in the package ``__all__``
 
 [[api_gen.notes]]
-Higher-level tooling (e.g. psym) may inspect the registry to derive
+Higher-level tooling (e.g. xsym) may inspect the registry to derive
 structured documentation, semantic API references, or symbol tables.
 
 INTERNAL
@@ -127,7 +127,7 @@ class _API:
         """
         Import all modules in a package to trigger API decorators.
 
-        This allows downstream tooling (e.g. psym) to discover semantic
+        This allows downstream tooling (e.g. xsym) to discover semantic
         API declarations without requiring explicit module imports.
         """
         root = importlib.import_module(package)
