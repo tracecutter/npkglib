@@ -8,8 +8,6 @@ Compare freshly compiled self-documentation with reviewed outputs.
 :license: MIT, see LICENSE for details.
 """
 
-
-
 import os
 import shutil
 import subprocess
