@@ -50,8 +50,8 @@ DEV_MANPATH			:= $(abspath $(DOCS_ROOT)/xsym/_build/manpage)
 ASSETS_DIR			:= $(PROJECT_NAME)/_assets
 README_BUILD		:= $(DOCS_ROOT)/xsym/_build/readme/README.md
 README_ROOT			:= README.md
-DOCS_OUTPUTS		?= $(README_ROOT) $(wildcard $(DOCS_ROOT)/*/_build/manpage $(DOCS_ROOT)/*/_build/html)
-DOCS_OK_TAG			:= docs-ok
+DOCS_OUTPUTS		?= $(README_ROOT)
+DOCS_OK_TAG			:= $(if $(filter main,$(BRANCH)),docs-ok,npkg-docs-ok/$(BRANCH))
 BREWREPO			:= homebrew-$(PROJECT_NAME)
 
 # Does this project need to be executed in-situ within target project?
@@ -481,13 +481,24 @@ manpath:
 # Record a sorted manifest as a Git blob, so approval follows output bytes rather
 # than a source commit. The tag is moved only by explicit approval.
 define docs-snapshot
-	files=$$(find $(DOCS_OUTPUTS) -type f ! -name .buildinfo -exec sh -ec ' \
+	assets=$$(pfig get -L) || exit 1; \
+	files=$$({ \
+		printf '%s\n' $(DOCS_OUTPUTS); \
+		printf '%s\n' "$$assets" | while IFS="$$(printf '\t')" read -r src dst; do \
+			if [ "$$src" != "$${src#"$(abspath $(DOCS_ROOT))/"}" ] || \
+				[ "$$src" != "$${src#"$(DOCS_ROOT)/"}" ]; then \
+				printf '%s\n' "$${src#"$(CURDIR)/"}"; \
+			fi; \
+		done; \
+	} | while IFS= read -r output; do \
+		find "$$output" -type f ! -name .buildinfo -exec sh -ec ' \
 		for path do \
 			hash=$$(git hash-object --no-filters -- "$$path"); \
 			printf "%s  %s\n" "$$hash" "$$path"; \
-		done' sh {} +) || exit 1; \
+		done' sh {} + || exit 1; \
+	done) || exit 1; \
 	test -n "$$files" || exit 1; \
-	snapshot=$$(printf '%s\n' "$$files" | LC_ALL=C sort -k2 | git hash-object -w --stdin) || exit 1;
+	snapshot=$$(printf '%s\n' "$$files" | LC_ALL=C sort -u -k2 | git hash-object -w --stdin) || exit 1;
 endef
 
 docs-ok:
@@ -567,8 +578,10 @@ release-guard:
 		branch=$$(git rev-parse --abbrev-ref HEAD); \
 		[ -n "$$branch" ] && [ "$$branch" != "HEAD" ] || { \
 			echo "❌ Cannot release from detached HEAD"; exit 1; }; \
-		[ "$$branch" = "main" ] || { \
-			echo "❌ Release from main. Merge your changes to main first."; exit 1; }; \
+		if [ "$$branch" != "main" ] && \
+			! git config --local --get-all npkg.releaseBranch | grep -Fxq -- "$$branch"; then \
+			echo "❌ Release from main or an explicitly enabled prototype branch."; exit 1; \
+		fi; \
 		[ -z "$$(git status --porcelain)" ] || { \
 			echo "❌ Working tree is dirty. Commit or stash before tagging."; \
 			exit 1; }; \
@@ -679,6 +692,9 @@ pub-gh: pub-guard
 	fi
 
 pub-docs: pub-guard
+	@if [ "$(BRANCH)" != "main" ]; then \
+		echo "❌ Publish the shared documentation site from main."; exit 1; \
+	fi
 	@echo "🌐 Publishing documentation tools..."
 	@for tool in $(DOCS_TOOLS); do \
 		$(MAKE) docs-$$tool-publish || exit 1; \
