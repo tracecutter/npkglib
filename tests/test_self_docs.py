@@ -1,4 +1,14 @@
-"""Compare freshly compiled self-documentation with reviewed outputs."""
+"""
+npkglib.test_self_docs
+
+INTERNAL
+Compare freshly compiled self-documentation with reviewed outputs.
+
+:copyright: Copyright (c) 2025 John Fogelin.
+:license: MIT, see LICENSE for details.
+"""
+
+
 
 import os
 import shutil
