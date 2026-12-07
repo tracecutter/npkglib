@@ -1,20 +1,23 @@
-.PHONY: all help init init-git init-git-sanitize init-gh \
+.PHONY: FORCE all help init init-git init-git-sanitize init-git-fork init-gh \
 		refresh reinstate reincarnate \
-		clean clean-pyc clean-build clean-docs clean-gen clean-bak \
-		check check-sys check-types check-readme check-lint check-style reformat \
-		test test-coverage test-all \
-		docs docs-% docs-%-% \
-		dist release \
-		pub-docs pub-pypi pub-brew \
+		clean clean-pyc clean-build clean-docs clean-bak \
+		check check-sys check-types check-readme check-docs-ok check-lint check-style check-version reformat \
+		test test-one test-verbose \
+		docs docs-sync docs-ok \
+		preflight preflight-build dist release release-guard validate-npkg \
+		pub-guard pub-gh pub-docs pub-pypi pub-brew \
 		status corpus
 
+FORCE:
 
 .DEFAULT_GOAL := refresh
+
+MAKEFLAGS += --no-print-directory
 
 # Require pfig
 PFIG := $(shell command -v pfig 2>/dev/null)
 ifeq ($(PFIG),)
-$(error ❌ pfig is required. Install via: pipx install pfig)
+$(error ❌ pfig is required. Install via: pipx install npkg-pfig)
 endif
 
 # exported variables
@@ -22,17 +25,33 @@ export PROJECT_NAME	:= $(shell pfig get -N 2>/dev/null)
 export VERSION		:= $(shell pfig get -V 2>/dev/null)
 export DIST_NAME	:= $(shell pfig get -D 2>/dev/null)
 
+# integrity check
+ifeq ($(strip $(PROJECT_NAME)),)
+$(error ❌ Unable to determine project name)
+endif
+
+ifeq ($(strip $(VERSION)),)
+$(error ❌ Unable to determine project version)
+endif
+
+ifeq ($(strip $(DIST_NAME)),)
+$(error ❌ Unable to determine distribution name)
+endif
+
 # git tag state
 BRANCH				:= $(shell git rev-parse --abbrev-ref HEAD)
 TAG					:= $(if $(filter main,$(BRANCH)),v$(VERSION),$(BRANCH)/v$(VERSION))
 
 # Project metadata
-DOCS_ROOT			:= $(or $(shell pfig get key tool.psym.docs-dir 2>/dev/null),docs)
+DOCS_ROOT			:= $(or $(shell pfig get key tool.xsym.docs-dir 2>/dev/null),docs)
 
-DOCS_TOOLS			:= $(filter-out __%,$(notdir $(patsubst %/,%,$(wildcard docs/*/))))
+DOCS_TOOLS			:= $(filter-out __%,$(notdir $(patsubst %/Makefile,%,$(wildcard $(DOCS_ROOT)/*/Makefile))))
+DEV_MANPATH			:= $(abspath $(DOCS_ROOT)/xsym/_build/manpage)
 ASSETS_DIR			:= $(PROJECT_NAME)/_assets
-README_BUILD		:= $(DOCS_ROOT)/psym/_build/readme/README.md
+README_BUILD		:= $(DOCS_ROOT)/xsym/_build/readme/README.md
 README_ROOT			:= README.md
+DOCS_OUTPUTS		?= $(README_ROOT) $(wildcard $(DOCS_ROOT)/*/_build/manpage $(DOCS_ROOT)/*/_build/html)
+DOCS_OK_TAG			:= docs-ok
 BREWREPO			:= homebrew-$(PROJECT_NAME)
 
 # Does this project need to be executed in-situ within target project?
@@ -69,12 +88,20 @@ define ensure-correct-venv
 	fi
 endef
 
-all: clean check refresh docs test
+
+all:
+	$(MAKE) clean
+	$(MAKE) refresh
+	$(MAKE) docs
+	$(MAKE) docs-sync
+	$(MAKE) check
+	$(MAKE) test
 
 help:
 	@echo "init - populate a virtual env project with required dependencies"
 	@echo "init-git - create, initilize, and commit initial local git repo"
 	@echo "init-git-sanitize - sanitize (reset) an existing git repo"
+	@echo "init-git-fork - clean a forked git repo to be untagged"
 	@echo "init-gh - create github remote and push project to GitHub"
 	@echo "refresh - refresh $(PROJECT_NAME) into active venv (editable)"
 	@echo "reinstate - reinstantiate $(PROJECT_NAME) with latest dependencies."
@@ -83,7 +110,6 @@ help:
 	@echo "clean-pyc - remove Python file artifacts"
 	@echo "clean-build - remove build artifacts"
 	@echo "clean-docs - remove doc build artifacts"
-	@echo "clean-gen - remove other generated artifacts"
 	@echo "clean-bak - remove backup files"
 	@echo "check - execute all checks including lint and style compliance"
 	@echo "check-sys - check all system dependencies"
@@ -92,19 +118,21 @@ help:
 	@echo "check-style - check style compliance with black"
 	@echo "check-types - check types with mypy"
 	@echo "reformat - reformat all python files to comply with black style"
-	@echo "test - run tests quickly with the default Python"
-	@echo "test-coverage - check code coverage"
-	@echo "test-all - run tests on every Python version with nox"
-	@echo "readme - generate README.md from usage information"
+	@echo "test - run tests"
+	@echo "test-one - run one test quickly"
+	@echo "test-verbose - run tests verbosely"
+	@echo "docs-ok - approve the current published documentation for release"
 	@echo "docs - generate standard documentation (readme, manpages, ...)"
-	@echo "docs-sync - publish psym artifacts and then generate standard documentation (sphinx, ...)"
+	@echo "docs-sync - publish xsym artifacts and then generate standard documentation (sphinx, ...)"
 	@echo "docs-all - generate additional documentation (e.g. PDF, EPUB, ...)"
-	@echo "docs-<tool>-all - generate standard documentation from tool (psym, sphinx)"
+	@echo "docs-<tool>-all - generate standard documentation from tool (xsym, sphinx)"
 	@echo "docs-<tool>-publish - publish documentation from tool build (README.md)"
 	@echo "docs-<tool>-clean - remove documentation build artifacts"
+	@echo "manpath - print an export MANPATH definition to wire manpages to current shell."
 	@echo "preflight - check everything is ready for release"
 	@echo "dist - generate full distribution and stage package for release."
-	@echo "release - tag, build, push, and perform local post-release install if applicable"
+	@echo "release - validate, tag, and push"
+	@echo "pub-gh - publish the tagged release and distribution artifacts to GitHub"
 	@echo "pub-docs - publish documents on GitHub.io"
 	@echo "pub-pypi - publish release on PyPi"
 	@echo "pub-brew - publish release on GitHub as homebrew tap"
@@ -119,20 +147,16 @@ $(INIT_STAMP):
 	@echo "🔧 Initializing development environment for $(PROJECT_NAME)…"
 
 	@echo "📦 Installing base development tools…"
-	pip install --upgrade pip wheel build twine
+	python -m pip install --upgrade pip wheel build twine
 
 	@echo "📦 Installing project in editable mode (dev)…"
-	@if pip install -e ".[dev]"; then \
-		echo "✔ Editable install complete"; \
-	else \
-		echo "⚠️ Dev install incomplete (likely missing local deps such as pfig)"; \
-	fi
+	python -m pip install -e ".[dev]"
 
 	@echo "📚 Configuring MANPATH (if applicable)…"
-	@if [ "$(IS_TOOL)" = "1" ] && [ "$(IS_EXTERNAL)" = "1" ] && [ -d docs/psym/_build/manpage ]; then \
+	@if [ "$(IS_TOOL)" = "1" ] && [ "$(IS_EXTERNAL)" = "1" ] && [ -d "$(DEV_MANPATH)" ]; then \
 		HOOKDIR="$${VIRTUAL_ENV}/bin/postactivate.d"; \
 		HOOK="$$HOOKDIR/$(PROJECT_NAME)-manpath.sh"; \
-		MANDEV="$(CURDIR)/docs/psym/_build/manpage"; \
+		MANDEV="$(DEV_MANPATH)"; \
 		mkdir -p "$$HOOKDIR"; \
 		echo "# $(PROJECT_NAME) dev manpages" > "$$HOOK"; \
 		echo "DEV_MANPATH=\"$$MANDEV\"" >> "$$HOOK"; \
@@ -186,6 +210,26 @@ init-git-sanitize:
 		echo "❌ Not a git repo, use make init-git."; \
 	fi
 
+init-git-fork:
+	@if ! git rev-parse --is-inside-work-tree >/dev/null 2>&1; then \
+		echo "❌ Not a git repository; use make init-git."; \
+		exit 1; \
+	fi
+	@echo "🧹 Sanitizing existing forked git repository…"
+	@echo "🔀 Ensuring main branch…"
+	@git switch main 2>/dev/null || git switch -c main
+	@echo "🗑️ Removing inherited local branches…"
+	@git for-each-ref --format='%(refname:short)' refs/heads/ | \
+		grep -vx 'main' | \
+		while IFS= read -r branch; do git branch -D "$$branch"; done
+	@echo "🏷️ Removing inherited tags…"
+	@git tag -l | while IFS= read -r tag; do git tag -d "$$tag"; done
+	@echo "🔗 Removing origin…"
+	@if git remote get-url origin >/dev/null 2>&1; then \
+		git remote remove origin; \
+	fi
+	@echo "✅ Git forked repository sanitized."
+
 GH_VISIBILITY ?= private   # or override with: make init-gh GH_VISIBILITY=public
 
 init-gh:
@@ -213,7 +257,7 @@ init-gh:
 		CUR_BRANCH=$$(git branch --show-current); \
 		git checkout --orphan gh-pages >/dev/null 2>&1; \
 		git rm -rf . >/dev/null 2>&1 || true; \
-		@printf "<!doctype html>\n" > index.html; \
+		printf "<!doctype html>\n" > index.html; \
 		printf "<meta charset=\"utf-8\">\n" >> index.html; \
 		printf "<title>$(PROJECT_NAME)</title>\n" >> index.html; \
 		printf "<h1>$(PROJECT_NAME)</h1>\n" >> index.html; \
@@ -237,7 +281,7 @@ refresh:
 	$(call ensure-venv-active)
 	$(call ensure-correct-venv)
 	@echo "📦 Refreshing editable install of $(PROJECT_NAME)…"
-	python -m pip install --editable .
+	python -m pip install -q --no-deps --editable .
 	@echo "✅ $(PROJECT_NAME) refreshed (editable)."
 
 # Reinstate declared intent:
@@ -256,7 +300,7 @@ reinstate:
 	@pfig lint || (echo "❌ Package dependency version problem; fix: 'pfig restate' or edit pyproject.toml" && exit 1)
 	@echo "♻️  Reinstating environment to declared intent (eager)…"
 	python -m pip install -U pip setuptools wheel
-	python -m pip install --upgrade-strategy eager --editable .[dev]
+	python -m pip install --upgrade --upgrade-strategy eager --editable ".[dev]"
 	@echo "✅ Environment declared project dependencies now in effect."
 
 # Reincarnate virtual environment:
@@ -285,32 +329,36 @@ reincarnate:
 # ------------------------------------------------------------
 
 clean: clean-pyc clean-build clean-docs clean-bak
+	@echo "✅ All clean."
 
 clean-pyc:
-	find . -name '__pycache__' -type d -exec rm -rf {} +
-	find . -name '*.pyc' -exec rm -f {} +
-	find . -name '*.pyo' -exec rm -f {} +
-	find . -name '*~' -exec rm -f {} +
+	@echo "🧹 Cleaning python artifacts…"
+	@find . -name '__pycache__' -type d -exec rm -rf {} +
+	@find . -name '*.pyc' -exec rm -f {} +
+	@find . -name '*.pyo' -exec rm -f {} +
+	@find . -name '*~' -exec rm -f {} +
 
 clean-build:
-	rm -fr build/
-	rm -fr dist/
-	rm -fr $(ASSETS_DIR)
-	rm -fr downloads/
-	rm -fr *.egg-info
-	rm -fr htmlcov/
+	@echo "🧹 Cleaning build artifacts…"
+	@rm -fr build/
+	@rm -fr dist/
+	@rm -fr $(ASSETS_DIR)
+	@rm -fr downloads/
+	@rm -fr *.egg-info
+	@rm -fr htmlcov/
 
 clean-docs:
-	@echo "🧹 Cleaning documentation tools..."
+	@echo "🧹 Cleaning documentation artifacts…"
 	@for tool in $(DOCS_TOOLS); do \
-		if [ -f "docs/$$tool/Makefile" ]; then \
+		if [ -f "$(DOCS_ROOT)/$$tool/Makefile" ]; then \
 			echo "🧼 Cleaning $$tool..."; \
-			$(MAKE) -C docs/$$tool --no-print-directory clean; \
+			$(MAKE) -C "$(DOCS_ROOT)/$$tool" clean || exit 1; \
 		fi \
 	done
 
 clean-bak:
-	find . -name '*.bak' -exec rm -f {} +
+	@echo "🧹 Cleaning *.bak backups…"
+	@find . -name '*.bak' -exec rm -f {} +
 
 # ------------------------------------------------------------
 #  🟩 Rules to check for lint, style, formatting
@@ -388,13 +436,6 @@ test-verbose:
 test-one:
 	pytest -q $(TEST)
 
-.PHONY: test-docs-ok test-docs-strict
-test-docs-ok:
-	NPKGLIB_APPROVE_SELF_DOCS=1 pytest -q -s tests/test_self_docs.py
-
-test-docs-strict:
-	NPKGLIB_STRICT_SELF_DOCS=1 pytest -q tests/test_self_docs.py
-
 # ------------------------------------------------------------
 #  🟩 Documentation rules
 # ------------------------------------------------------------
@@ -402,31 +443,31 @@ test-docs-strict:
 docs:
 	@echo "📚 Building documentation tools..."
 	@for tool in $(DOCS_TOOLS); do \
-		$(MAKE) docs-$$tool; \
+		$(MAKE) docs-$$tool || exit 1; \
 	done
 
 docs-sync:
 	@echo "🔄 Syncing documentation tools..."
 	@for tool in $(DOCS_TOOLS); do \
-		$(MAKE) docs-$$tool-sync; \
+		$(MAKE) docs-$$tool-sync || exit 1; \
 	done
 
-docs-%:
+docs-%: FORCE
 	@rest=$*; \
 	tool=$${rest%%-*}; \
 	backend=$${rest#*-}; \
 	if [ "$$tool" = "$$backend" ]; then backend=""; fi; \
 	if [ -z "$$backend" ]; then \
-		if [ -f docs/$$tool/Makefile ]; then \
-			echo "🔧 Building docs/$$tool"; \
-			$(MAKE) -C docs/$$tool --no-print-directory; \
+		if [ -f "$(DOCS_ROOT)/$$tool/Makefile" ]; then \
+			echo "🔧 Building $(DOCS_ROOT)/$$tool"; \
+			$(MAKE) -C "$(DOCS_ROOT)/$$tool"; \
 		else \
 			echo "ℹ️ Skipping $$tool (no Makefile)"; \
 		fi; \
 	else \
-		if [ -f docs/$$tool/Makefile ]; then \
-			echo "🔧 Building docs/$$tool target $$backend"; \
-			$(MAKE) -C docs/$$tool --no-print-directory $$backend; \
+		if [ -f "$(DOCS_ROOT)/$$tool/Makefile" ]; then \
+			echo "🔧 Building $(DOCS_ROOT)/$$tool target $$backend"; \
+			$(MAKE) -C "$(DOCS_ROOT)/$$tool" "$$backend"; \
 		else \
 			echo "❌ Unknown docs tool: $$tool"; \
 			exit 1; \
@@ -435,7 +476,34 @@ docs-%:
 
 # MANPATH modification if venv hook not added by init (not run)
 manpath:
-	@echo "export MANPATH=\"$(CURDIR)/docs/psym/_build/manpage:$$HOME/.local/share/man:$$(manpath)\""
+	@echo "export MANPATH=\"$(DEV_MANPATH):$$HOME/.local/share/man:$$(manpath)\""
+
+# Record a sorted manifest as a Git blob, so approval follows output bytes rather
+# than a source commit. The tag is moved only by explicit approval.
+define docs-snapshot
+	files=$$(find $(DOCS_OUTPUTS) -type f ! -name .buildinfo -exec sh -ec ' \
+		for path do \
+			hash=$$(git hash-object --no-filters -- "$$path"); \
+			printf "%s  %s\n" "$$hash" "$$path"; \
+		done' sh {} +) || exit 1; \
+	test -n "$$files" || exit 1; \
+	snapshot=$$(printf '%s\n' "$$files" | LC_ALL=C sort -k2 | git hash-object -w --stdin) || exit 1;
+endef
+
+docs-ok:
+	@$(docs-snapshot) \
+	git update-ref "refs/tags/$(DOCS_OK_TAG)" "$$snapshot" && \
+	echo "✅ Published documentation approved."
+
+check-docs-ok:
+	@$(docs-snapshot) \
+	approved=$$(git rev-parse --verify -q "refs/tags/$(DOCS_OK_TAG)^{blob}") || approved=; \
+	if [ "$$snapshot" != "$$approved" ]; then \
+		if [ -n "$$approved" ]; then git diff "$$approved" "$$snapshot"; fi; \
+		echo "❌ Published documentation needs review. Review the outputs, then run make docs-ok."; \
+		exit 1; \
+	fi; \
+	echo "✅ Published documentation matches the approved snapshot."
 
 # ------------------------------------------------------------
 #  📦 Build Python distribution
@@ -452,33 +520,45 @@ dist:
 	pfig get -M > "$(PROJECT_NAME)/_assets/manifest.toml"
 
 	@echo "📦 Staging assets…"
-	pfig get -L | while IFS=$$'\t' read -r src dst; do \
-		dst="$(PROJECT_NAME)/$$dst"; \
-		mkdir -p "$$(dirname "$$dst")"; \
-		cp "$$src" "$$dst"; \
-	done
+	@assets=$$(pfig get -L) || exit 1; \
+	if [ -n "$$assets" ]; then \
+		printf '%s\n' "$$assets" | \
+		while IFS="$$(printf '\t')" read -r src dst; do \
+			dst="$(PROJECT_NAME)/$$dst"; \
+			mkdir -p "$$(dirname "$$dst")" || exit 1; \
+			cp "$$src" "$$dst" || exit 1; \
+		done; \
+	fi
 
 	@echo "🐍 Building Python distribution…"
-	@python -m build 2>&1 | \
-	grep -v -e "^copying " \
-		   -e "^adding " \
-		   -e "^creating " \
-		   -e "^writing "
-
+	@python -m build > .build.log 2>&1 || { \
+		cat .build.log; \
+		exit 1; \
+	}
+	@python -m twine check dist/*
 	@echo "✅ dist ready."
 
 # ------------------------------------------------------------
 #  🚀 RELEASE / PUBLISH PIPELINE
 # ------------------------------------------------------------
 
-preflight: check-version test-docs-strict
+preflight:
+	@echo "🔍 Preflight: validating release readiness..."
+	$(MAKE) check-version
 	$(MAKE) preflight-build
-	@echo "🔍 Preflight: validating release readiness…"
 	@pfig lint release
 	@echo "✅ Takeoff clearance granted for $(PROJECT_NAME) $(VERSION)"
 
-.PHONY: preflight-build
-preflight-build: validate-npkg clean refresh docs docs-sync test check dist
+preflight-build:
+	$(MAKE) validate-npkg
+	$(MAKE) clean
+	$(MAKE) refresh
+	$(MAKE) docs
+	$(MAKE) docs-sync
+	$(MAKE) check-docs-ok
+	$(MAKE) test
+	$(MAKE) check
+	$(MAKE) dist
 
 release-guard:
 	$(call ensure-venv-active)
@@ -487,6 +567,8 @@ release-guard:
 		branch=$$(git rev-parse --abbrev-ref HEAD); \
 		[ -n "$$branch" ] && [ "$$branch" != "HEAD" ] || { \
 			echo "❌ Cannot release from detached HEAD"; exit 1; }; \
+		[ "$$branch" = "main" ] || { \
+			echo "❌ Release from main. Merge your changes to main first."; exit 1; }; \
 		[ -z "$$(git status --porcelain)" ] || { \
 			echo "❌ Working tree is dirty. Commit or stash before tagging."; \
 			exit 1; }; \
@@ -512,7 +594,12 @@ status:
 #  🚀 Local release
 # ------------------------------------------------------------
 
-release: release-guard preflight
+release:
+	$(MAKE) release-guard
+	$(MAKE) preflight
+	$(MAKE) release-guard
+
+	# Existing push and tag operations follow.
 	@echo "🚀 Releasing $(PROJECT_NAME) $(VERSION)…"
 	@echo "🌿 $(BRANCH) → 🏷️ $(TAG)"
 
@@ -564,32 +651,54 @@ release: release-guard preflight
 #  🌐 Publish docs to GitHub Pages (gh-pages branch)
 # ------------------------------------------------------------
 
-pub-docs:
-	$(call ensure-venv-active)
-	$(call ensure-correct-venv)
-	@if [ "$(BRANCH)" != "main" ]; then \
-		echo "❌ pub-docs only allowed from canonical branch (main)"; \
+pub-guard: release-guard
+	@if ! git tag --points-at HEAD | grep -Fxq "$(TAG)"; then \
+		echo "❌ HEAD must carry release tag $(TAG)."; \
 		exit 1; \
 	fi
+
+pub-gh: pub-guard
+	@if ! command -v gh >/dev/null 2>&1; then \
+		echo "❌ GitHub CLI (gh) is required for pub-gh."; \
+		exit 1; \
+	fi
+	@if gh release view "$(TAG)" >/dev/null 2>&1; then \
+		echo "ℹ️ GitHub release $(TAG) already exists."; \
+	else \
+		assets=$$(find dist -maxdepth 1 -type f 2>/dev/null | sort); \
+		[ -n "$$assets" ] || { \
+			echo "❌ No distribution artifacts found in dist/."; \
+			echo "   Run 'make dist' before publishing."; \
+			exit 1; \
+		}; \
+		echo "🌐 Publishing GitHub release $(TAG)…"; \
+		gh release create "$(TAG)" $$assets \
+			--verify-tag \
+			--generate-notes \
+			--title "$(PROJECT_NAME) $(VERSION)"; \
+	fi
+
+pub-docs: pub-guard
 	@echo "🌐 Publishing documentation tools..."
 	@for tool in $(DOCS_TOOLS); do \
-		$(MAKE) docs-$$tool-publish; \
+		$(MAKE) docs-$$tool-publish || exit 1; \
 	done
 
 # ------------------------------------------------------------
 #  🐍 Publish to PyPI
 # ------------------------------------------------------------
 
-pub-pypi: release
+pub-pypi: pub-guard
 	@echo "🚀 Uploading $(DIST_NAME) $(VERSION) to PyPI…"
-	twine upload dist/*
+	python -m twine check dist/*
+	python -m twine upload dist/*
 	@echo "📦 Uploaded to PyPI."
 
 # ------------------------------------------------------------
 #  🍺 Publish/update Homebrew tap (stub)
 # ------------------------------------------------------------
 
-pub-brew: release
+pub-brew: pub-guard
 	@echo "🍺 Updating Homebrew tap for $(PROJECT_NAME)…"
 	@echo "TODO: Implement formula generation + commit/push to $(BREWREPO)"
 	@echo "✔️ Brew publishing stub"
